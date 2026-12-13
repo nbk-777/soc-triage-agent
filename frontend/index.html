@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SOC Triage Agent</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, "Segoe UI", Roboto, sans-serif; background: #0d1117; color: #e6edf3; height: 100vh; display: flex; flex-direction: column; }
+  header { padding: 14px 20px; border-bottom: 1px solid #21262d; display: flex; align-items: baseline; gap: 12px; }
+  header h1 { font-size: 17px; }
+  header .tag { font-size: 12px; color: #f0b429; background: #2d2303; border: 1px solid #6b5300; padding: 2px 8px; border-radius: 20px; }
+  header .sub { font-size: 12px; color: #8b949e; }
+  main { flex: 1; display: grid; grid-template-columns: 300px 1fr 320px; min-height: 0; }
+  section { padding: 14px; overflow-y: auto; border-right: 1px solid #21262d; }
+  section:last-child { border-right: none; }
+  h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: #8b949e; margin-bottom: 10px; }
+  .alert { border: 1px solid #30363d; border-radius: 8px; padding: 10px 12px; margin-bottom: 8px; cursor: pointer; background: #161b22; }
+  .alert:hover { border-color: #58a6ff; }
+  .alert.active { border-color: #58a6ff; background: #0d2136; }
+  .alert .sev { display: inline-block; font-size: 11px; font-weight: 700; padding: 1px 7px; border-radius: 10px; margin-bottom: 5px; }
+  .sev.High { background: #5a1f1f; color: #ffb3b3; }
+  .sev.Medium { background: #4d3a00; color: #ffd866; }
+  .alert .t { font-size: 13px; font-weight: 600; line-height: 1.35; }
+  .alert .m { font-size: 12px; color: #8b949e; margin-top: 4px; }
+  .detail h3 { font-size: 15px; line-height: 1.4; margin-bottom: 8px; }
+  .detail p { font-size: 13px; line-height: 1.6; color: #c9d1d9; }
+  .detail .src { font-size: 12px; color: #8b949e; margin-bottom: 12px; }
+  .ent { display: inline-block; font-size: 12px; background: #1c2128; border: 1px solid #30363d; border-radius: 6px; padding: 3px 8px; margin: 0 6px 6px 0; }
+  .ent b { color: #58a6ff; font-weight: 600; }
+  pre { background: #161b22; border: 1px solid #30363d; border-radius: 8px; padding: 10px; font-size: 11.5px; line-height: 1.55; white-space: pre-wrap; word-break: break-word; margin: 8px 0; color: #c9d1d9; }
+  button { background: #238636; color: #fff; border: none; border-radius: 6px; padding: 9px 16px; font-size: 13px; font-weight: 600; cursor: pointer; margin-top: 10px; }
+  button:disabled { background: #30363d; cursor: default; }
+  .stub { background: #2d2303; border: 1px solid #6b5300; color: #ffd866; border-radius: 8px; padding: 12px; font-size: 13px; line-height: 1.5; margin-top: 12px; }
+  .empty { color: #8b949e; font-size: 13px; line-height: 1.6; }
+  .foot { padding: 8px 20px; border-top: 1px solid #21262d; font-size: 11px; color: #8b949e; }
+</style>
+</head>
+<body>
+<header>
+  <h1>SOC Triage Agent</h1>
+  <span class="tag">LIVE — evidence engine</span>
+  <span class="sub">Agent Stack 48 · Track 01 · 11–13 Dec 2026</span>
+</header>
+<main>
+  <section id="queue">
+    <h2>Alert queue</h2>
+    <div id="alerts"><p class="empty">Loading…</p></div>
+  </section>
+  <section id="detail">
+    <h2>Investigation</h2>
+    <div id="detail-body"><p class="empty">Select an alert from the queue.</p></div>
+  </section>
+  <section id="verdict">
+    <h2>Verdict &amp; actions</h2>
+    <div id="verdict-body"><p class="empty">The verdict appears here after an investigation. Containment actions are never executed by the agent — a human approves them first.</p></div>
+  </section>
+</main>
+<div class="foot">Synthetic data only — fictional tenant contoso.com. Real Microsoft Graph / Sentinel APIs plug into the connector interface later; the README says what is mock and what is real.</div>
+<script>
+let current = null;
+async function loadQueue() {
+  const res = await fetch('/incidents');
+  const items = await res.json();
+  const box = document.getElementById('alerts');
+  box.innerHTML = '';
+  items.forEach(a => {
+    const d = document.createElement('div');
+    d.className = 'alert';
+    d.innerHTML = '<span class="sev ' + a.severity + '">' + a.severity + '</span>' +
+      '<div class="t">' + a.title + '</div>' +
+      '<div class="m">' + a.source + ' · ' + a.received_at + '</div>';
+    d.onclick = () => showIncident(a.id, d);
+    box.appendChild(d);
+  });
+}
+async function showIncident(id, el) {
+  document.querySelectorAll('.alert').forEach(x => x.classList.remove('active'));
+  el.classList.add('active');
+  const res = await fetch('/incidents/' + id);
+  const a = await res.json();
+  current = a;
+  document.getElementById('detail-body').innerHTML =
+    '<div class="detail"><h3>' + a.title + '</h3>' +
+    '<div class="src">' + a.source + ' · ' + a.received_at + ' · ' + a.severity + '</div>' +
+    '<p>' + a.summary + '</p>' +
+    '<h2 style="margin-top:14px">Entities</h2>' +
+    a.entities.map(e => '<span class="ent"><b>' + e.type + '</b> ' + e.value + (e.label ? ' — ' + e.label : '') + '</span>').join('') +
+    '<h2 style="margin-top:14px">Evidence</h2>' +
+    a.evidence.map(e => '<pre>[' + e.kind + ']\n' + e.text + '</pre>').join('') +
+    '<button id="inv-btn" onclick="investigate(\'' + a.id + '\')">Investigate</button>' +
+    '<div id="inv-out"></div></div>';
+  document.getElementById('verdict-body').innerHTML =
+    '<p class="empty">No investigation yet for ' + a.id + '. Press Investigate — tools collect evidence on the timeline, then the verdict appears.</p>';
+}
+async function investigate(id) {
+  const btn = document.getElementById('inv-btn');
+  btn.disabled = true; btn.textContent = 'Investigating…';
+  const res = await fetch('/investigate', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({incident_id:id})});
+  const data = await res.json();
+  const out = document.getElementById('inv-out');
+  out.innerHTML = '<h2 style="margin-top:14px">Investigation timeline</h2><div id="tl"></div>';
+  const tl = document.getElementById('tl');
+  for (const step of data.timeline) {
+    const d = document.createElement('div');
+    d.className = 'stub'; d.style.marginTop = '8px';
+    const delta = step.risk_delta ? ' <b>(' + (step.risk_delta>0?'+':'') + step.risk_delta + ' risk)</b>' : '';
+    d.innerHTML = '<b>' + step.tool + '</b>' + delta + '<br>' + step.finding +
+      (step.evidence && step.evidence.length ? step.evidence.map(e=>'<pre>'+e+'</pre>').join('') : '');
+    tl.appendChild(d);
+    await new Promise(r=>setTimeout(r,650));
+  }
+  document.getElementById('verdict-body').innerHTML =
+    '<div class="detail"><h3>' + data.verdict + '</h3>' +
+    '<p><b>Risk score: ' + data.risk_score + '/100</b></p>' +
+    '<p style="margin-top:8px">' + data.summary + '</p>' +
+    '<h2 style="margin-top:14px">Proposed actions — you decide</h2>' +
+    data.proposed_actions.map(a =>
+      '<div class="alert"><div class="t">' + a.label + '</div><div class="m">' + a.description +
+      ' · action risk: ' + a.risk + '</div>' +
+      '<button onclick="decide(\''+id+'\',\''+a.id+'\',\'approved\',this)">Approve</button> ' +
+      '<button style="background:#6e2b2b" onclick="decide(\''+id+'\',\''+a.id+'\',\'rejected\',this)">Reject</button>' +
+      '<div class="m" id="dec-'+a.id+'"></div></div>').join('') +
+    '<p class="empty">The agent proposes. The human decides. Nothing runs unseen.</p></div>';
+  btn.disabled = false; btn.textContent = 'Investigate again';
+}
+async function decide(incidentId, actionId, decision, el) {
+  const res = await fetch('/approve', {method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({incident_id:incidentId, action_id:actionId, decision:decision})});
+  const data = await res.json();
+  document.getElementById('dec-'+actionId).textContent =
+    decision.toUpperCase() + ' by human · ' + data.executed + ' · logged ' + data.decided_at;
+  el.parentElement.querySelectorAll('button').forEach(b=>b.disabled=true);
+}
+loadQueue();
+</script>
+</body>
+</html>
